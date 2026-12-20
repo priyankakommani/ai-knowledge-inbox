@@ -45,12 +45,58 @@ function LoadingAnswer() {
   );
 }
 
-/** Renders the answer, turning citation markers like [2] into links to the matching source card. */
+const BULLET = /^\s*[-*•]\s+/;
+
+type Block = { kind: 'paragraph'; line: string } | { kind: 'list'; lines: string[] };
+
+/** Groups answer lines into paragraphs and bullet lists (LLMs often reply in light Markdown). */
+function toBlocks(text: string): Block[] {
+  const blocks: Block[] = [];
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (BULLET.test(line)) {
+      const item = line.replace(BULLET, '');
+      const last = blocks.at(-1);
+      if (last?.kind === 'list') last.lines.push(item);
+      else blocks.push({ kind: 'list', lines: [item] });
+    } else {
+      blocks.push({ kind: 'paragraph', line });
+    }
+  }
+  return blocks;
+}
+
+/** Renders the answer: paragraphs, bullet lists, **bold**, and citation markers like [2] as links to source cards. */
 function AnswerText({ text, sources }: { text: string; sources: QuerySource[] }) {
   const refs = new Set(sources.map((source) => source.ref));
   return (
-    <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">
-      {text.split(/(\[\d+\])/g).map((part, index) => {
+    <div className="space-y-2 text-sm leading-relaxed text-slate-800">
+      {toBlocks(text).map((block, index) =>
+        block.kind === 'paragraph' ? (
+          <p key={index}>
+            <InlineText text={block.line} refs={refs} />
+          </p>
+        ) : (
+          <ul key={index} className="list-disc space-y-1 pl-5">
+            {block.lines.map((line, lineIndex) => (
+              <li key={lineIndex}>
+                <InlineText text={line} refs={refs} />
+              </li>
+            ))}
+          </ul>
+        ),
+      )}
+    </div>
+  );
+}
+
+function InlineText({ text, refs }: { text: string; refs: Set<number> }) {
+  return (
+    <>
+      {text.split(/(\[\d+\]|\*\*[^*]+\*\*)/g).map((part, index) => {
+        const bold = /^\*\*([^*]+)\*\*$/.exec(part)?.[1];
+        if (bold) return <strong key={index} className="font-semibold">{bold}</strong>;
         const ref = /^\[(\d+)\]$/.exec(part)?.[1];
         if (!ref || !refs.has(Number(ref))) return <Fragment key={index}>{part}</Fragment>;
         return (
@@ -63,7 +109,7 @@ function AnswerText({ text, sources }: { text: string; sources: QuerySource[] })
           </a>
         );
       })}
-    </p>
+    </>
   );
 }
 
